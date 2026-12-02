@@ -1,0 +1,3 @@
+# 4B 上的 A：逐题检索 + LoRA，stack_test.py --also 用
+_base_: base.yaml
+experiment: {name: q4_A}
