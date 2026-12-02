@@ -10,6 +10,7 @@ from ..config import Cfg
 from ..preprocessing.pipeline import load_qa_pairs
 from .prompts import build_prompt
 from .retrieval import load_item_defs
+from .whole import build_whole, cap_words, interview_lines
 
 
 class Stage1Sessions:
@@ -41,13 +42,19 @@ class Stage1Sessions:
 
     def get(self, idx: int) -> dict:
         sid = self.sids[idx]
+        if self.cfg.stage1.get("context", "retrieval") == "whole":
+            # 整场访谈一条序列，8 个读出位置（src/stage1/whole.py）；不用检索
+            lines = cap_words(interview_lines(self.cfg, sid), self.cfg.stage1.whole.max_words)
+            return self._labels({"sid": sid, "whole": build_whole(lines, self.items)}, sid)
         prompts = []
         for k in range(1, N_ITEMS + 1):
             r = self.ret[sid][k]
             pairs = [self.pairs[sid][pid] for pid in self._select(r["ranked"])]
             prompts.append(build_prompt(k, self.items[k]["text"], pairs, r["ev"],
                                         self.cfg.stage1.model.max_answer_words))
-        out = {"sid": sid, "prompts": prompts}
+        return self._labels({"sid": sid, "prompts": prompts}, sid)
+
+    def _labels(self, out: dict, sid: int) -> dict:
         if self.labels is not None:
             row = self.labels.loc[sid]
             out["y_items"] = np.array([row[f"item{k}"] for k in range(1, N_ITEMS + 1)], dtype=np.int64)

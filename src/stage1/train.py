@@ -24,8 +24,7 @@ def predict(scorer: ItemScorer, ds: Stage1Sessions, batch_sessions: int) -> np.n
     out = []
     for i in range(0, len(ds), batch_sessions):
         batch = [ds.get(j) for j in range(i, min(i + batch_sessions, len(ds)))]
-        prompts = [p for b in batch for p in b["prompts"]]
-        z = scorer.score_logits(prompts).view(len(batch), N_ITEMS, -1)
+        z = scorer.score_batch(batch)
         out.append(z.softmax(-1).cpu().numpy())
     return np.concatenate(out) if out else np.zeros((0, N_ITEMS, 4), dtype=np.float32)
 
@@ -68,8 +67,7 @@ def train_model(cfg: Cfg, scorer: ItemScorer, train_ds: Stage1Sessions, val_ds: 
             opt.zero_grad(set_to_none=True)
             for m0 in range(0, len(step_idx), tc.micro_batch_sessions):   # 梯度累积
                 batch = [train_ds.get(i) for i in step_idx[m0: m0 + tc.micro_batch_sessions]]
-                prompts = [p for b in batch for p in b["prompts"]]
-                z = scorer.score_logits(prompts).view(len(batch), N_ITEMS, -1)
+                z = scorer.score_batch(batch)
                 yi = torch.tensor(np.stack([b["y_items"] for b in batch]), device=z.device)
                 yt = torch.tensor([b["y_total"] for b in batch], device=z.device, dtype=torch.float32)
                 loss, parts = stage1_loss(z, yi, yt, w, lc.mu, lc.lambda_sum)
@@ -113,6 +111,7 @@ def run_fold(cfg: Cfg, f: int, train_sids, val_sids, eval_sids: dict[str, list[i
     train_model(cfg, scorer, tr, va, fdir)
 
     bs = cfg.stage1.train.eval_batch_sessions
+    torch.cuda.empty_cache()                                       # 释放训练留下的缓存再推理
     res = {"val": (val_sids, predict(scorer, va, bs))}
     for split, sids in eval_sids.items():
         res[split] = (sids, predict(scorer, Stage1Sessions(cfg, sids, retrieval, None), bs))

@@ -80,6 +80,34 @@ class ItemScorer:
             z = z + head.bias[self.score_ids]
         return z.float()
 
+    def score_whole(self, entries: list[tuple[str, list[str]]]) -> torch.Tensor:
+        """stage1.context=whole：每个 (user 内容, 读出标签) 一条序列，返回 [len(entries), 8, 4] logits。
+        序列 = 聊天模板(user) + 标签1 + 标签2 + …；在每个标签最后一个 token 处读 "0".."3" 的 logits。"""
+        decoder, head = self._parts()
+        w = head.weight[self.score_ids]
+        out = []
+        for user, labels in entries:                         # 长度差很多，一条一条算（不 padding）
+            ids = list(self.tok.apply_chat_template([{"role": "user", "content": user}], tokenize=True,
+                                                    add_generation_prompt=True))
+            pos = []
+            for lab in labels:
+                ids += self.tok.encode(lab, add_special_tokens=False)
+                pos.append(len(ids) - 1)
+            x = torch.tensor([ids], device=self.device)
+            h = decoder(input_ids=x).last_hidden_state[0, pos]                      # [8, H]
+            z = h.to(w.dtype) @ w.T
+            if getattr(head, "bias", None) is not None:
+                z = z + head.bias[self.score_ids]
+            out.append(z.float())
+        return torch.stack(out)
+
+    def score_batch(self, batch: list[dict]) -> torch.Tensor:
+        """一批 session -> [B, 8, 4] logits（逐题检索 / 整场访谈两种输入）。"""
+        if "whole" in batch[0]:
+            return self.score_whole([b["whole"] for b in batch])
+        prompts = [p for b in batch for p in b["prompts"]]
+        return self.score_logits(prompts).view(len(batch), len(batch[0]["prompts"]), -1)
+
     # ---- LoRA state ----
     def lora_state(self) -> dict:
         from peft import get_peft_model_state_dict

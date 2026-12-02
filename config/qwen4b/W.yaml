@@ -1,0 +1,5 @@
+# 4B 上的整场访谈微调：一条序列 = 完整转写 + 8 个读出位置（stage1.context=whole），其余和 q4_A 相同
+_base_: base.yaml
+experiment: {name: q4_W}
+stage1:
+  context: whole

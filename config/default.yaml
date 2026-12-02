@@ -156,6 +156,14 @@ stage1:
     evidence_threshold: 0.60   # max_j r_ijk 低于它则 ev_ik = 0；需人工抽查后校准
     batch_size: 64
 
+  context: retrieval            # retrieval：逐题检索 6 段问答，每题一条提示词
+                               # whole：整场访谈一条序列、8 个读出位置（src/stage1/whole.py），不用检索
+  whole:
+    max_words: 4000            # 转写超过这么多词时从开头整行丢（中位 ~1800，最长 ~5000）
+
+  calibration: none            # none / linear / scale：总分事后校准（scripts/stage1-text/calibrate_stage1.py
+                               # 两种都算；这里只标记最终报告用哪个）
+
   model:
     base: Qwen/Qwen2.5-7B-Instruct     # 备选 meta-llama/Llama-3.1-8B-Instruct
     dtype: bfloat16

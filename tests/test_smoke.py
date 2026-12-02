@@ -271,3 +271,40 @@ def test_switch_to_two_track_preset():
     assert d.preprocessing.transcribe.method == "compressed" and t.preprocessing.transcribe.method == "two_track"
     assert d.paths.interim != t.paths.interim                                    # 缓存分开
     assert d.to_dict()["stage1"] == t.to_dict()["stage1"]                         # 其余不变
+
+
+# ---------------------------------------------------------------- calibration / whole-interview context
+def test_calibration_crossfit():
+    from src.stage1.calibrate import calibrate_totals
+
+    rng = np.random.default_rng(0)
+    y = rng.uniform(0, 20, 60)
+    x = 5 + 0.3 * y + rng.normal(0, 0.5, 60)                 # right order, squashed scale
+    fold = np.arange(60) % 5
+    tr, other, p = calibrate_totals(x, y, fold, {"dev": x[:10]}, "scale")
+    assert abs(tr.std() - y.std()) < 1.5 and ccc(y, tr) > ccc(y, x) + 0.3
+    assert set(p["per_fold"]) == set(range(5)) and len(other["dev"]) == 10
+    y2 = y.copy()
+    y2[fold == 0] += 100                                      # fold 0 的标签不能影响 fold 0 自己的校准参数
+    _, _, p0 = calibrate_totals(x, y, fold, {}, "linear")
+    _, _, p1 = calibrate_totals(x, y2, fold, {}, "linear")
+    assert p0["per_fold"][0] == p1["per_fold"][0] and p0["per_fold"][1] != p1["per_fold"][1]
+
+
+def test_whole_context_prompt(cfg):
+    from src.stage1.dataset import Stage1Sessions
+    from src.stage1.whole import cap_words
+
+    sid = 300
+    segs = [{"start": 0, "end": 1, "text": "Testing one two.", "speaker": "PARTICIPANT"},
+            {"start": 5, "end": 6, "text": "Hi I'm Ellie.", "speaker": "ELLIE"},
+            {"start": 7, "end": 8, "text": "How are you?", "speaker": "ELLIE"},
+            {"start": 9, "end": 12, "text": "I have been sleeping badly.", "speaker": "PARTICIPANT"}]
+    json.dump({"segments": segs, "interview_start": 5.0}, open(interim_path(cfg, "transcripts", sid, "json"), "w"))
+    json.dump({"pairs": []}, open(interim_path(cfg, "qa_pairs", sid, "json"), "w"))     # 0 个 Q-A 对也能打分
+    cfg.stage1.context = "whole"
+    user, labels = Stage1Sessions(cfg, [sid], {sid: {}}).get(0)["whole"]
+    assert "Testing" not in user                                                 # 访谈开始前丢掉
+    assert "Ellie: Hi I'm Ellie. How are you?\nParticipant: I have been sleeping badly." in user   # 同一人合并成一行
+    assert len(labels) == 8 and labels[0] == "Item 1 score:" and labels[7] == "\nItem 8 score:"
+    assert cap_words(["a b c", "d e", "f g h i"], 6) == ["d e", "f g h i"]       # 超长从开头整行丢

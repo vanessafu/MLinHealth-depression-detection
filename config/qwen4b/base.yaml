@@ -1,0 +1,9 @@
+# Qwen3-4B-Instruct-2507：bf16 直接放得下（~8 GB），不用 4-bit；其余用 default.yaml（官方 5 折、compressed 转写）。
+_base_: ../default.yaml
+stage1:
+  model:
+    base: Qwen/Qwen3-4B-Instruct-2507
+    load_in_4bit: false
+    max_answer_words: 150      # 默认值；7B 4-bit 时为省显存降到 100
+  train:
+    eval_batch_sessions: 2
