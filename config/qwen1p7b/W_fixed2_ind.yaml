@@ -1,0 +1,6 @@
+# 1.7B 基线 + 各题独立读出（whole.readout: independent，2026-12-04 起的默认）：每个读出标签只看访谈和自己
+# 对照 W_fixed2（joint）：train ΔCCC +0.004、dev −0.011，均不显著
+_base_: W_fixed2.yaml
+experiment: {name: q17_W_fixed2_ind}
+stage1:
+  whole: {readout: independent}

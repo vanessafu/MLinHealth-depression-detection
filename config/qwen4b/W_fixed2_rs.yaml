@@ -1,0 +1,5 @@
+# W_fixed2 + 读出标签以 ": " 结尾（stage1.whole.readout_space）；对照：W_fixed2（旧的 ":" 结尾，2026-12-03 之前的代码）
+_base_: W_fixed2.yaml
+experiment: {name: W_fixed2_rs}
+stage1:
+  whole: {readout_space: true}

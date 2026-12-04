@@ -1,0 +1,7 @@
+# 整场访谈 + 固定 2 个 epoch（不按验证集选 epoch）；换 seed 用 --set experiment.seed=43 experiment.name=...
+# 读出标签用旧的 ":" 结尾：复现 4B 基线（full_R4_fixed2、W_fixed2_s43/s44，2026-12-03 之前跑的）。新写法见 W_fixed2_rs.yaml
+_base_: W.yaml
+experiment: {name: W_fixed2}
+stage1:
+  train: {fixed_epochs: 2}
+  whole: {readout_space: false}

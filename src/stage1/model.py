@@ -54,7 +54,7 @@ class ItemScorer:
     def format(self, prompt: str) -> str:
         if self.cfg.stage1.model.use_chat_template and self.tok.chat_template:
             return self.tok.apply_chat_template([{"role": "user", "content": prompt}], tokenize=False,
-                                                add_generation_prompt=True)
+                                                add_generation_prompt=True, enable_thinking=False)
         return prompt + " "
 
     def encode(self, prompts: list[str]) -> dict:
@@ -80,6 +80,27 @@ class ItemScorer:
             z = z + head.bias[self.score_ids]
         return z.float()
 
+    def _independent_hidden(self, decoder, prefix: list[int], labels: list[str]) -> torch.Tensor:
+        """whole.readout=independent：一次前向读 8 题，但每个标签块只看得到前缀（聊天模板 + 转写）和它自己，
+        位置编号都从前缀末尾接着算 -> 等价于每题单独一条 "前缀 + Item k score: " 序列。
+        joint 写法里第 k 题前面是 k-1 个"score: 后直接换行"的空答案，模型在后几题的读出位置上几乎只想输出换行。
+        必须显式给 4D 掩码：只给 position_ids 时 transformers 会当成打包序列，标签块就看不到前缀了。返回 [8, H]。"""
+        L = len(prefix)
+        ids, pos_ids, pos, spans = list(prefix), list(range(L)), [], []
+        for lab in labels:
+            b = self.tok.encode(lab.lstrip("\n"), add_special_tokens=False)
+            s = len(ids)
+            ids += b
+            pos_ids += range(L, L + len(b))
+            spans.append((s, len(ids)))
+            pos.append(len(ids) - 1)
+        mask = torch.ones(len(ids), len(ids), dtype=torch.bool, device=self.device).tril()
+        for s, e in spans:
+            mask[s:e, L:s] = False                                   # 看不到前面别的标签块
+        x = torch.tensor([ids], device=self.device)
+        p = torch.tensor([pos_ids], device=self.device)
+        return decoder(input_ids=x, position_ids=p, attention_mask=mask[None, None]).last_hidden_state[0, pos]
+
     def score_whole(self, entries: list[tuple[str, list[str]]]) -> torch.Tensor:
         """stage1.context=whole：每个 (user 内容, 读出标签) 一条序列，返回 [len(entries), 8, 4] logits。
         序列 = 聊天模板(user) + 标签1 + 标签2 + …；在每个标签最后一个 token 处读 "0".."3" 的 logits。"""
@@ -88,13 +109,16 @@ class ItemScorer:
         out = []
         for user, labels in entries:                         # 长度差很多，一条一条算（不 padding）
             ids = list(self.tok.apply_chat_template([{"role": "user", "content": user}], tokenize=True,
-                                                    add_generation_prompt=True))
-            pos = []
-            for lab in labels:
-                ids += self.tok.encode(lab, add_special_tokens=False)
-                pos.append(len(ids) - 1)
-            x = torch.tensor([ids], device=self.device)
-            h = decoder(input_ids=x).last_hidden_state[0, pos]                      # [8, H]
+                                                    add_generation_prompt=True, enable_thinking=False))
+            if self.cfg.stage1.whole.get("readout", "joint") == "independent":
+                h = self._independent_hidden(decoder, ids, labels)                  # [8, H]
+            else:
+                pos = []
+                for lab in labels:
+                    ids += self.tok.encode(lab, add_special_tokens=False)
+                    pos.append(len(ids) - 1)
+                x = torch.tensor([ids], device=self.device)
+                h = decoder(input_ids=x).last_hidden_state[0, pos]                  # [8, H]
             z = h.to(w.dtype) @ w.T
             if getattr(head, "bias", None) is not None:
                 z = z + head.bias[self.score_ids]

@@ -1,0 +1,6 @@
+# Qwen3-1.7B 小模型基线：设置和 4B 的 W_fixed2_rs 完全相同（整场访谈、固定 2 个 epoch、读出 ": "），只换底座。
+# Qwen3-1.7B 没有单独的 Instruct 版本，是混合思考模型；model.py 套模板时传 enable_thinking=False。
+_base_: ../qwen4b/W_fixed2_rs.yaml
+experiment: {name: q17_W_fixed2}
+stage1:
+  model: {base: Qwen/Qwen3-1.7B}

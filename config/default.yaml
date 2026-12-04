@@ -160,6 +160,11 @@ stage1:
                                # whole：整场访谈一条序列、8 个读出位置（src/stage1/whole.py），不用检索
   whole:
     max_words: 4000            # 转写超过这么多词时从开头整行丢（中位 ~1800，最长 ~5000）
+    readout_space: true        # 读出标签以 ": " 结尾（Qwen 把 "score: 2" 切成 ':' ' ' '2'）；false = 旧的 ":" 结尾，
+                               # 读出位置上数字几乎零概率（2026-12-03 之前的 W 结果都是 false）
+    readout: independent       # independent：4D 注意力掩码，每题只看前缀和自己，等价于逐题单独读，计算量不变；
+                               # joint：8 个标签连着放，第 k 题看得到前面 k-1 个空答案（后几题读出位置上模型只想换行）。
+                               # 2026-12-04 之前的 W 结果都是 joint（config/qwen4b/W.yaml 固定为 joint）
 
   calibration: none            # none / linear / scale：总分事后校准（scripts/stage1-text/calibrate_stage1.py
                                # 两种都算；这里只标记最终报告用哪个）
@@ -185,6 +190,7 @@ stage1:
     lambda_sum: 0.5            # session 级总分项权重
     class_weight: inv_sqrt_freq    # inv_sqrt_freq / none
     class_weight_smoothing: 1.0    # 频数加平滑，防止某类频数为 0
+
 
   train:
     sessions_per_step: 2       # 每步 2 个 session × 8 题 = 16 条序列

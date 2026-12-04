@@ -90,7 +90,7 @@ def train_model(cfg: Cfg, scorer: ItemScorer, train_ds: Stage1Sessions, val_ds: 
         if val_ds is not None and fixed_epochs is None and bad >= tc.patience:
             break
 
-    if best["state"] is not None:
+    if best["state"] is not None and fixed_epochs is None:   # 固定 epoch 数：保留最后一个 epoch，不按验证集选
         scorer.load_lora_state(best["state"])
     out_dir.mkdir(parents=True, exist_ok=True)
     scorer.model.save_pretrained(out_dir / "adapter")
@@ -108,7 +108,7 @@ def run_fold(cfg: Cfg, f: int, train_sids, val_sids, eval_sids: dict[str, list[i
     tr = Stage1Sessions(cfg, train_sids, retrieval, labels, train=True, seed=cfg.experiment.seed + f)
     va = Stage1Sessions(cfg, val_sids, retrieval, labels, train=False)
     fdir = stage1_dir / f"fold{f}"
-    train_model(cfg, scorer, tr, va, fdir)
+    train_model(cfg, scorer, tr, va, fdir, fixed_epochs=cfg.stage1.train.get("fixed_epochs", None))
 
     bs = cfg.stage1.train.eval_batch_sessions
     torch.cuda.empty_cache()                                       # 释放训练留下的缓存再推理

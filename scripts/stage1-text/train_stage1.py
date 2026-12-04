@@ -30,6 +30,7 @@ def main():
     ap.add_argument("--assemble-only", action="store_true")
     ap.add_argument("--zero-shot", action="store_true")
     ap.add_argument("--full-fit", action="store_true")
+    ap.add_argument("--eval-splits", nargs="*", default=["dev", "test"], help="除 train 的 OOF 外还要预测的划分")
     ap.add_argument("--epochs", type=int, default=None, help="--full-fit 的 epoch 数；默认取各折最佳 epoch 的中位数")
     args = ap.parse_args()
     cfg = config_from_args(args)
@@ -42,7 +43,7 @@ def main():
     folds = load_folds(cfg)
     have = set(available_sids(cfg, lab, "train"))
     folds = folds[folds.sid.isin(have)]
-    eval_sids = {s: available_sids(cfg, lab, s) for s in ["dev", "test"]}
+    eval_sids = {s: available_sids(cfg, lab, s) for s in args.eval_splits}
     eval_sids = {k: v for k, v in eval_sids.items() if v}
     n_folds = cfg.splits.n_folds
 

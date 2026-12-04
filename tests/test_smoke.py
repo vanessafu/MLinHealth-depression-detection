@@ -293,7 +293,8 @@ def test_calibration_crossfit():
 
 def test_whole_context_prompt(cfg):
     from src.stage1.dataset import Stage1Sessions
-    from src.stage1.whole import cap_words
+    from src.stage1.retrieval import load_item_defs
+    from src.stage1.whole import build_whole, cap_words
 
     sid = 300
     segs = [{"start": 0, "end": 1, "text": "Testing one two.", "speaker": "PARTICIPANT"},
@@ -306,5 +307,84 @@ def test_whole_context_prompt(cfg):
     user, labels = Stage1Sessions(cfg, [sid], {sid: {}}).get(0)["whole"]
     assert "Testing" not in user                                                 # 访谈开始前丢掉
     assert "Ellie: Hi I'm Ellie. How are you?\nParticipant: I have been sleeping badly." in user   # 同一人合并成一行
-    assert len(labels) == 8 and labels[0] == "Item 1 score:" and labels[7] == "\nItem 8 score:"
+    assert len(labels) == 8 and labels[0] == "Item 1 score: " and labels[7] == "\nItem 8 score: "
+    assert build_whole(["Ellie: hi"], load_item_defs(cfg), readout_space=False)[1][0] == "Item 1 score:"   # 旧格式
     assert cap_words(["a b c", "d e", "f g h i"], 6) == ["d e", "f g h i"]       # 超长从开头整行丢
+
+
+def test_train_model_keeps_learning_after_warmup(cfg, tmp_path):
+    """回归：fixed_epochs 下预热结束后 lr 不能变成 0（曾因变量和 lr_lambda 闭包读的 total 重名），最后一个 epoch 参数仍在变。"""
+    from src.stage1.train import train_model
+
+    class FakeModel(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.lin = torch.nn.Linear(3, N_ITEMS * 4)
+
+        def save_pretrained(self, path):
+            pass
+
+    snaps = []
+
+    class FakeScorer:
+        def __init__(self):
+            self.model = FakeModel()
+
+        def score_batch(self, batch):
+            if len(batch) == 40:                                            # 每个 epoch 末验证（整批 40 个）时记一次参数
+                snaps.append(self.model.lin.weight.detach().clone())
+            x = torch.tensor(np.stack([b["x"] for b in batch]), dtype=torch.float32)
+            return self.model.lin(x).view(len(batch), N_ITEMS, 4)
+
+        def lora_state(self):
+            return {k: v.clone() for k, v in self.model.state_dict().items()}
+
+        def load_lora_state(self, st):
+            self.model.load_state_dict(st)
+
+    rng = np.random.default_rng(1)
+    data = [{"x": rng.normal(size=3), "y_items": rng.integers(0, 4, N_ITEMS)} for _ in range(40)]
+
+    class FakeDS:
+        sids = list(range(40))
+        labels = pd.DataFrame({"phq_total": [float(d["y_items"].sum()) for d in data]}, index=range(40))
+
+        def __len__(self):
+            return 40
+
+        def get(self, i):
+            return {**data[i], "y_total": float(data[i]["y_items"].sum())}
+
+    cfg.stage1.train.sessions_per_step = 2
+    cfg.stage1.train.micro_batch_sessions = 1
+    cfg.stage1.train.eval_batch_sessions = 40
+    cfg.stage1.train.warmup_ratio = 0.2
+    train_model(cfg, FakeScorer(), FakeDS(), FakeDS(), tmp_path / "f", fixed_epochs=3)
+    assert len(snaps) == 3
+    assert not torch.equal(snaps[1], snaps[2]), "最后一个 epoch 参数没变：预热后 lr 为 0"
+
+
+def test_independent_readout_matches_separate_sequences():
+    """whole.readout=independent 的一次前向（4D 掩码 + 位置编号）必须等于每题单独一条序列。需要本机缓存的 Qwen3 分词器。"""
+    pytest.importorskip("transformers")
+    from transformers import AutoTokenizer, Qwen3Config, Qwen3Model
+    from src.stage1.model import ItemScorer
+    try:
+        tok = AutoTokenizer.from_pretrained("Qwen/Qwen3-1.7B", local_files_only=True)
+    except Exception:
+        pytest.skip("Qwen3 分词器没有缓存")
+    torch.manual_seed(0)
+    conf = Qwen3Config(vocab_size=len(tok), hidden_size=64, intermediate_size=128, num_hidden_layers=2,
+                       num_attention_heads=4, num_key_value_heads=2, head_dim=16)
+    conf._attn_implementation = "sdpa"
+    m = Qwen3Model(conf).eval()
+    sc = ItemScorer.__new__(ItemScorer)
+    sc.tok, sc.device = tok, "cpu"
+    prefix = tok.encode("Ellie: how are you doing today\nParticipant: not great honestly", add_special_tokens=False)
+    labels = [("" if k == 1 else "\n") + f"Item {k} score: " for k in range(1, 9)]
+    with torch.no_grad():
+        h = sc._independent_hidden(m, prefix, labels)
+        for k, lab in enumerate(labels):
+            ids = prefix + tok.encode(lab.lstrip("\n"), add_special_tokens=False)
+            ref = m(input_ids=torch.tensor([ids])).last_hidden_state[0, -1]
+            assert torch.allclose(h[k], ref, atol=1e-4), k

@@ -1,0 +1,5 @@
+# 4B + 独立读出（whole.readout: independent）：和 W_fixed2_rs（joint）对比；也是蒸馏的备选老师
+_base_: W_fixed2_rs.yaml
+experiment: {name: W_fixed2_ind}
+stage1:
+  whole: {readout: independent}

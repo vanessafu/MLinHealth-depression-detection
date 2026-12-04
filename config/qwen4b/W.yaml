@@ -3,3 +3,4 @@ _base_: base.yaml
 experiment: {name: q4_W}
 stage1:
   context: whole
+  whole: {readout: joint}      # 2026-12-04 默认改为 independent；这里固定 joint，复现之前所有 W 系列结果（含 qwen1p7b/W_fixed2）

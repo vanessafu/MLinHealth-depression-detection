@@ -143,6 +143,8 @@
 | `augment.n_min` / `n_max` | 4 / 8 | 🔒 | 训练时 N 随机取值的范围 |
 | `augment.drop_one_prob` | 0.3 | 🔒 | 随机丢掉 1 个候选的概率 |
 | `augment.shuffle_prob` | 0.2 | 🔒 | 打乱候选顺序的概率（其余情况按访谈时间排序） |
+| `whole.readout_space` | true | 🔒 | 只用于 `context: whole`：读出标签以 `": "` 结尾。Qwen 把 `score: 2` 切成 `':' ' ' '2'`，以 `":"` 结尾时读出位置上 0–3 的概率几乎为 0（30 个 dev session 零样本实测：0.0000 vs 0.22）。`false` 复现 2026-12-03 之前的 W 结果 |
+| `whole.readout` | `independent` | 🔒 | 只用于 `context: whole`。`joint`：8 个读出标签连着放，第 k 题前面是 k−1 个空答案，模型在后几题的读出位置上几乎只想输出换行（零样本 4B 第 4–8 题数字概率 ≈0，微调后仍只有 0.02–0.16；题目倒序后问题跟着位置走）。`independent`：一次前向，4D 注意力掩码让每个标签只看访谈和自己，等价于逐题单独读。1.7B 上微调后整体与 `joint` 无差别（train ΔCCC +0.004、dev −0.011，均不显著；第 3 题更好、第 8 题偏高），默认用它是因为读出位置正常。`config/qwen4b/W.yaml` 固定为 `joint`，复现 2026-12-04 之前的 W 结果 |
 
 ## 5. Stage 2：音频残差模型
 

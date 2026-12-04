@@ -45,7 +45,7 @@ class Stage1Sessions:
         if self.cfg.stage1.get("context", "retrieval") == "whole":
             # 整场访谈一条序列，8 个读出位置（src/stage1/whole.py）；不用检索
             lines = cap_words(interview_lines(self.cfg, sid), self.cfg.stage1.whole.max_words)
-            return self._labels({"sid": sid, "whole": build_whole(lines, self.items)}, sid)
+            return self._labels({"sid": sid, "whole": build_whole(lines, self.items, self.cfg.stage1.whole.get("readout_space", True))}, sid)
         prompts = []
         for k in range(1, N_ITEMS + 1):
             r = self.ret[sid][k]
