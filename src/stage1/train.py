@@ -71,7 +71,19 @@ def train_model(cfg: Cfg, scorer: ItemScorer, train_ds: Stage1Sessions, val_ds: 
         from .severity import bin_index
 
     params = [p for p in scorer.model.parameters() if p.requires_grad]
-    opt = torch.optim.AdamW(params, lr=tc.lr, weight_decay=tc.weight_decay)
+    groups = [{"params": params, "lr": tc.lr}]
+    lam_aux, lam_kd = float(lc.get("aux_pcl", 0.0) or 0.0), float(lc.get("distill_alpha", 0.0) or 0.0)
+    aux = kd = None
+    if lam_aux > 0:
+        from .aux import PclAux
+
+        aux = PclAux(train_ds.sids, scorer._parts()[1].weight.shape[1], scorer.device)
+        groups.append({"params": list(aux.head.parameters()), "lr": float(lc.get("aux_lr", 1e-3))})
+    if lam_kd > 0:
+        from .aux import Distill
+
+        kd = Distill(lc.distill_path, float(lc.get("distill_temperature", 1.0)))
+    opt = torch.optim.AdamW(groups, weight_decay=tc.weight_decay)
     steps_per_epoch = math.ceil(len(train_ds) / tc.sessions_per_step)
     n_epochs = fixed_epochs or tc.max_epochs
     total = steps_per_epoch * n_epochs
@@ -96,12 +108,18 @@ def train_model(cfg: Cfg, scorer: ItemScorer, train_ds: Stage1Sessions, val_ds: 
             for m0 in range(0, len(step_idx), tc.micro_batch_sessions):   # 梯度累积
                 batch = [train_ds.get(i) for i in step_idx[m0: m0 + tc.micro_batch_sessions]]
                 prompts = [p for b in batch for p in b["prompts"]]
-                z = scorer.score_logits(prompts).view(len(batch), N_ITEMS, -1)
+                h = scorer.last_hidden(prompts)
+                z = scorer.logits_from_hidden(h).view(len(batch), N_ITEMS, -1)
                 yi = torch.tensor(np.stack([b["y_items"] for b in batch]), device=z.device)
                 yt = torch.tensor([b["y_total"] for b in batch], device=z.device, dtype=torch.float32)
                 sw = torch.tensor([swmap[int(b["y_total"])] for b in batch], device=z.device)
                 loss, parts = stage1_loss(z, yi, yt, w, lc.mu, lc.lambda_sum, sess_w=sw,
                                           lambda_bin=lam_cons if use_bin else 0.0, bin_edges=edges)
+                bs_ids = [b["sid"] for b in batch]
+                if aux is not None:
+                    loss = loss + lam_aux * aux.loss(h.view(len(batch), N_ITEMS, -1), bs_ids)
+                if kd is not None:
+                    loss = loss + lam_kd * kd.loss(z, bs_ids)
                 (loss * len(batch) / len(step_idx)).backward()
                 losses.append(loss.item())
                 if use_bin and lam_head > 0:     # 区间题单独前向 / 反向，显存峰值不增加
@@ -110,7 +128,7 @@ def train_model(cfg: Cfg, scorer: ItemScorer, train_ds: Stage1Sessions, val_ds: 
                     lb = torch.nn.functional.cross_entropy(zb, tb, reduction="none")
                     lb = (sw * lb).mean()
                     (lam_head * lb * len(batch) / len(step_idx)).backward()
-            torch.nn.utils.clip_grad_norm_(params, tc.max_grad_norm)
+            torch.nn.utils.clip_grad_norm_(params + (list(aux.head.parameters()) if aux else []), tc.max_grad_norm)
             opt.step()
             sched.step()
 
@@ -139,16 +157,21 @@ def train_model(cfg: Cfg, scorer: ItemScorer, train_ds: Stage1Sessions, val_ds: 
 
 def run_fold(cfg: Cfg, f: int, train_sids, val_sids, eval_sids: dict[str, list[int]], retrieval, labels,
              stage1_dir: Path, device: str) -> None:
-    """Train fold model M_f, then save its probabilities for val (OOF) and dev/test sessions."""
+    """Train fold model M_f, then save its probabilities for val (OOF) and dev/test sessions.
+    val_sids 为空时不做早停（配合 stage1.train.fixed_epochs）。stage1.target=total 时走 total.run_fold_total。"""
+    if cfg.stage1.get("target", "items") == "total":
+        from .total import run_fold_total
+
+        return run_fold_total(cfg, f, train_sids, val_sids, eval_sids, retrieval, labels, stage1_dir, device)
     set_seed(cfg.experiment.seed + f)
     scorer = ItemScorer(cfg, device, with_lora=True)
     tr = Stage1Sessions(cfg, train_sids, retrieval, labels, train=True, seed=cfg.experiment.seed + f)
-    va = Stage1Sessions(cfg, val_sids, retrieval, labels, train=False)
+    va = Stage1Sessions(cfg, val_sids, retrieval, labels, train=False) if len(val_sids) else None
     fdir = stage1_dir / f"fold{f}"
-    train_model(cfg, scorer, tr, va, fdir)
+    train_model(cfg, scorer, tr, va, fdir, fixed_epochs=cfg.stage1.train.get("fixed_epochs"))
 
     bs = cfg.stage1.train.eval_batch_sessions
-    res = {"val": (val_sids, *predict(scorer, va, bs, return_bin=True))}
+    res = {"val": (val_sids, *predict(scorer, va, bs, return_bin=True))} if va is not None else {}
     for split, sids in eval_sids.items():
         res[split] = (sids, *predict(scorer, Stage1Sessions(cfg, sids, retrieval, None), bs, return_bin=True))
     np.savez(fdir / "probs.npz", **{f"{k}_sids": np.array(v[0]) for k, v in res.items()},

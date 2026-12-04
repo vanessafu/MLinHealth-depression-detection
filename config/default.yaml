@@ -29,7 +29,8 @@ paths:
 # ---------------------------------------------------------------------
 labels:
   split_files: {train: train_split.csv, dev: dev_split.csv, test: test_split.csv}
-  detailed_file: Detailed_PHQ8_Labels.csv
+  detailed_file: Detailed_PHQ8_Labels_all.csv   # 275 人（含 test），由 scripts/data/prepare_test_split.py 生成；
+                                               # 官方 Detailed_PHQ8_Labels.csv 里 485/486 的逐题分互换了
   id_col: Participant_ID
   total_col: PHQ_Score
   binary_col: PHQ_Binary
@@ -52,6 +53,7 @@ splits:
   n_folds: 5
   phq_bin_edges: [0, 5, 10, 15, 20, 25]   # PHQ 分箱，用于分层
   stratify_by: [phq_bin, gender, mode]    # 分层变量；某层人数太少时自动从后往前去掉变量
+  stratify_by_cv: [phq_bin3, mode, gender] # protocol=cv：test 全是 AI，先保证每折 AI 比例一致
   seed: 42
 
 # ---------------------------------------------------------------------
@@ -141,6 +143,16 @@ preprocessing:
 # Stage 1：文本逐题模型（LLM + LoRA）
 # ---------------------------------------------------------------------
 stage1:
+  target: items                # items：8 道题分别打分再求和（原来的）；total：直接预测总分（回归头，见 src/stage1/total.py）
+  total:
+    head_lr: 1.0e-4            # 回归头（新参数，从零开始）的学习率；LoRA 仍用 train.lr
+    loss: mse                  # mse / huber（在 /24 归一化尺度上）
+  input: retrieval             # retrieval（检索前 top_n 个 Q-A）/ all_qa（全部 Q-A 对）/ official（整份官方转写）
+  prompt:
+    version: v1                # v1 原来的；v2 角色 + 判分原则 + 逐题评分标准 + 说话人标签（见 src/stage1/dataset.py）
+    rubric: resources/phq8_rubric.yaml
+    truncation: left           # left（原来的，超长时连指令一起截掉）/ priority（按相关度删证据）/ middle（从中间删）
+
   retrieval:
     encoder: BAAI/bge-large-en-v1.5
     query_instruction: "Represent this sentence for searching relevant passages: "
@@ -175,6 +187,11 @@ stage1:
     sample_weight: none        # none / lds：按总分给 session 加权（高分样本少 -> 权重大）
     sample_weight_sigma: 2.0   # 总分直方图的高斯平滑
     sample_weight_power: 0.5   # w ∝ density^-power（1 = 完全反比，0.5 更温和）
+    aux_pcl: 0.0               # >0：PCL-C（17 题 + PTSD 严重程度）辅助回归的权重，只在训练时用（src/stage1/aux.py）
+    aux_lr: 1.0e-3             # 辅助回归头（新参数）的学习率
+    distill_path: null         # 老师的逐题分布 npz（sids [N], probs [N,8,4]），见 scripts/evaluation/teacher_gptoss.py
+    distill_alpha: 0.0         # >0：加 alpha * KL(老师 || 学生) 的逐题蒸馏项
+    distill_temperature: 1.0   # 老师分布的温度（>1 更平滑）
 
   severity:                    # 严重程度区间任务（每个 session 多一条 "整体区间" 提示词）
     enabled: false
@@ -192,6 +209,7 @@ stage1:
     warmup_ratio: 0.05
     max_epochs: 5
     patience: 2                # 验证 MAE 连续多少个 epoch 不降就停
+    fixed_epochs: null         # 例如 2：固定训练这么多个 epoch，不做早停（不需要早停集）
     max_grad_norm: 1.0
     eval_batch_sessions: 4
 
@@ -249,5 +267,9 @@ fusion:
   beta_grid: [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
 
 evaluation:
+  protocol: dev                # dev：train 5 折，dev 做比较（原来的）
+                               # cv ：train+dev 合并 5 折，所有选择只看 OOF；test 只在 final=true 时评估一次
+  final: false                 # true = 用选定的配置在 test 上评估（会写 TEST_EVALUATED.json，第二次会被拒绝）
+  allow_retest: false
   severity_bin_edges: [0, 5, 10, 15, 20, 25]
-  report_ai_subset: true
+  report_ai_subset: true       # 分开报告 AI（ID 600-718）和 WoZ

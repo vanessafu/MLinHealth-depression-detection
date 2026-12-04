@@ -68,12 +68,20 @@ class ItemScorer:
         base = self.model.get_base_model() if hasattr(self.model, "get_base_model") else self.model
         return base.get_decoder(), base.get_output_embeddings()
 
+    def last_hidden(self, prompts: list[str]) -> torch.Tensor:
+        """[len(prompts), H] 最后一个位置的隐藏状态（左侧 padding，所以 -1 就是 "Score:" 之后）。"""
+        enc = self.encode(prompts)
+        decoder, _ = self._parts()
+        hidden = decoder(input_ids=enc["input_ids"], attention_mask=enc["attention_mask"]).last_hidden_state
+        return hidden[:, -1, :]
+
     def score_logits(self, prompts: list[str]) -> torch.Tensor:
         """[len(prompts), 4] logits z_ik. Only the 4 lm_head rows are computed (saves memory)."""
-        enc = self.encode(prompts)
-        decoder, head = self._parts()
-        hidden = decoder(input_ids=enc["input_ids"], attention_mask=enc["attention_mask"]).last_hidden_state
-        last = hidden[:, -1, :]
+        return self.logits_from_hidden(self.last_hidden(prompts))
+
+    def logits_from_hidden(self, last: torch.Tensor) -> torch.Tensor:
+        """last_hidden 的输出 -> [N, 4] 分数 logits（辅助任务要复用同一份隐藏状态时用）。"""
+        _, head = self._parts()
         w = head.weight[self.score_ids]                      # [4, H]
         z = last.to(w.dtype) @ w.T
         if getattr(head, "bias", None) is not None:

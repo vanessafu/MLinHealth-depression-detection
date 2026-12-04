@@ -1,0 +1,77 @@
+# PHQ-8 逐题评分标准（prompt v2 用）
+#   question: 官方 PHQ-8 题干（"Over the last 2 weeks, how often have you been bothered by ..."）
+#   cues:     访谈里的间接线索（访谈从不问 "几天"，模型需要从叙述推断）
+#   anchors:  0-3 每档在访谈里大致对应什么样的叙述（频率档 + 访谈化描述）
+# 频率档本身是官方定义：0 not at all / 1 several days / 2 more than half the days / 3 nearly every day
+1:
+  question: "Little interest or pleasure in doing things"
+  cues: "no hobbies or stopped doing them, nothing to look forward to, staying home, 'I don't really do anything for fun', flat or very short answers about enjoyment"
+  anchors:
+    - "describes activities they enjoy and still do"
+    - "some loss of interest or enjoyment, occasional"
+    - "clearly reduced interest in most activities, described as an ongoing pattern"
+    - "little or no enjoyment in anything, pervasive"
+2:
+  question: "Feeling down, depressed, or hopeless"
+  cues: "sadness, crying, hopelessness about the future, grief, loneliness, current or recent depression diagnosis or treatment, 'not good', 'down lately'"
+  anchors:
+    - "no low mood described, or only normal transient sadness"
+    - "occasional low mood or a recent difficult period"
+    - "frequent low mood or hopelessness, ongoing"
+    - "persistent depressed mood or hopelessness most of the time"
+3:
+  question: "Trouble falling or staying asleep, or sleeping too much"
+  cues: "insomnia, waking at night, waking early, nightmares, irregular schedule, sleeping all day, needing medication to sleep"
+  anchors:
+    - "sleeps fine"
+    - "occasional sleep problems"
+    - "regular sleep problems most nights or most weeks"
+    - "severe sleep disturbance nearly every night"
+4:
+  question: "Feeling tired or having little energy"
+  cues: "exhaustion, fatigue, no energy, lying around, low motivation to get up, 'drained'"
+  anchors:
+    - "normal energy"
+    - "sometimes tired or low on energy"
+    - "often tired, low energy affects daily life"
+    - "constantly exhausted"
+5:
+  question: "Poor appetite or overeating"
+  cues: "not eating, skipping meals, weight loss or gain, eating for comfort, binge eating"
+  anchors:
+    - "normal eating"
+    - "occasional changes in appetite"
+    - "frequent appetite problems or noticeable weight change"
+    - "severe, nearly daily appetite disturbance"
+6:
+  question: "Feeling bad about yourself, or that you are a failure, or have let yourself or your family down"
+  cues: "guilt, regret, self-blame, feeling worthless, 'I messed up', disappointment in oneself, feeling like a burden"
+  anchors:
+    - "no self-criticism beyond ordinary regrets"
+    - "some guilt or self-doubt"
+    - "frequent self-blame, feeling like a failure"
+    - "pervasive worthlessness or guilt"
+7:
+  question: "Trouble concentrating on things, such as reading the newspaper or watching television"
+  cues: "can't focus, mind wandering, forgetful, hard to read or follow shows, racing thoughts, difficulty at work or school"
+  anchors:
+    - "no concentration problems"
+    - "occasional difficulty focusing"
+    - "frequent concentration problems affecting tasks"
+    - "can barely concentrate on anything"
+8:
+  question: "Moving or speaking so slowly that other people could have noticed, or the opposite: being so fidgety or restless that you have been moving around a lot more than usual"
+  cues: "restlessness, agitation, pacing, feeling slowed down, others commenting on it, very slow or halting speech"
+  anchors:
+    - "no change noticed"
+    - "occasionally restless or slowed down"
+    - "often restless or slowed, noticeable to others"
+    - "nearly constant restlessness or slowness"
+
+severity:
+  question: "the overall PHQ-8 depression severity (sum of the 8 items, 0-24)"
+  levels:
+    - "minimal (total 0-4): no clear depressive symptoms"
+    - "mild (5-9): a few symptoms, occasional"
+    - "moderate (10-14): several symptoms, often present"
+    - "moderately severe or severe (15-24): many symptoms, most of the time"
