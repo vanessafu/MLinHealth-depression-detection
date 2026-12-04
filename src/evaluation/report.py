@@ -23,8 +23,10 @@ def build_final(pred: pd.DataFrame, labels: pd.DataFrame, beta_grid: list[float]
 
 def evaluate(final: pd.DataFrame, labels: pd.DataFrame, teacher: dict, cfg: Cfg) -> dict:
     edges = cfg.evaluation.severity_bin_edges
+    from ..splits import pool_splits
+
     lab = labels.set_index("sid")
-    train_mean = float(lab.loc[lab.split == "train", "phq_total"].mean())
+    train_mean = float(lab.loc[lab.split.isin(pool_splits(cfg)), "phq_total"].mean())
     out = {}
     for split, g in final.groupby("split"):
         g = g[g.sid.isin(lab.index[lab.phq_total.notna()])]
@@ -33,10 +35,11 @@ def evaluate(final: pd.DataFrame, labels: pd.DataFrame, teacher: dict, cfg: Cfg)
         y = lab.loc[g.sid, "phq_total"].to_numpy()
         rep = {c: total_report(y, g[c].to_numpy(), edges) for c in ["y_text", "y_tot", "y_final"] if c in g}
         rep["mean_baseline_rmse"] = rmse(y, np.full_like(y, train_mean, dtype=float))
-        if cfg.evaluation.report_ai_subset and split == "dev":
+        if cfg.evaluation.report_ai_subset:     # 分开报告 AI / WoZ（test 全是 AI）
             ai = (lab.loc[g.sid, "mode"] == "ai").to_numpy()
-            if ai.any():
-                rep["ai_subset"] = total_report(y[ai], g.y_final.to_numpy()[ai], edges)
+            for name, m in (("ai_subset", ai), ("woz_subset", ~ai)):
+                if m.sum() >= 2:
+                    rep[name] = total_report(y[m], g.y_final.to_numpy()[m], edges)
 
         # Stage 1 逐题
         tm = teacher["split"] == split

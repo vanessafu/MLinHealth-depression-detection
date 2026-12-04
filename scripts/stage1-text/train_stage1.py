@@ -19,7 +19,7 @@ import numpy as np  # noqa: E402
 from src.config import base_argparser, config_from_args, exp_dir, save_config  # noqa: E402
 from src.labels import load_labels  # noqa: E402
 from src.sessions import available_sids  # noqa: E402
-from src.splits import fold_ids, load_folds  # noqa: E402
+from src.splits import fold_ids, load_folds, pool_splits, report_splits  # noqa: E402
 from src.stage1.retrieval import load_retrieval  # noqa: E402
 from src.stage1.train import assemble_oof, run_fold, run_full_fit, run_zero_shot  # noqa: E402
 
@@ -40,9 +40,9 @@ def main():
     lab = load_labels(cfg)
     ret = load_retrieval(s1 / "retrieval.json")
     folds = load_folds(cfg)
-    have = set(available_sids(cfg, lab, "train"))
+    have = set(sum((available_sids(cfg, lab, s) for s in pool_splits(cfg)), []))   # protocol=cv 时含 dev
     folds = folds[folds.sid.isin(have)]
-    eval_sids = {s: available_sids(cfg, lab, s) for s in ["dev", "test"]}
+    eval_sids = {s: available_sids(cfg, lab, s) for s in report_splits(cfg)}       # test 只在 final=true 时
     eval_sids = {k: v for k, v in eval_sids.items() if v}
     n_folds = cfg.splits.n_folds
 

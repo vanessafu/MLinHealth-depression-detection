@@ -5,8 +5,18 @@
 EDAIC_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export EDAIC_ROOT
 
-module purge
-module load uv/0.11.4
+module purge 2>/dev/null || true     # Helma 上有 sticky 模块，purge 会返回非 0
+# Helma 上没有 uv 模块；运行时只需要激活 .venv，uv 只在 setup_env.sh 建环境时用
+module load uv/0.11.4 2>/dev/null || echo "env.sh: uv module not available (fine for running; needed only for setup_env.sh)" >&2
+
+# Helma（H100/H200）的计算节点看不到 /home/atuin（$WORK），LoRA 存到 Helma 上已有的 mmr workspace 的 edaic-adapters/ 子目录
+if [[ "${SLURM_CLUSTER_NAME:-}" == helma* || "$(hostname)" == helma* || "$(hostname)" == h[0-9]* ]]; then
+  export EDAIC_ADAPTERS="${EDAIC_ADAPTERS:-/hnvme/workspace/b279bb39-mmr/edaic-adapters}"
+  # .cache/huggingface/hub 里的 Qwen3-4B 是指向 $WORK 的软链接；Helma 上用 workspace 里的副本（其余模型软链接回 home）
+  export HF_HUB_CACHE="/hnvme/workspace/b279bb39-mmr/edaic-hf/hub"
+  # 所有模型都已在本地缓存；离线模式避免加载时联网检查可选文件（token 失效时会 401 报错）
+  export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
+fi
 
 export UV_CACHE_DIR="$EDAIC_ROOT/.cache/uv"
 export UV_PYTHON_INSTALL_DIR="$EDAIC_ROOT/.cache/python"

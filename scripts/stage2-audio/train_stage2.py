@@ -18,7 +18,7 @@ import pandas as pd  # noqa: E402
 from src.config import base_argparser, config_from_args, exp_dir, resolve, save_config  # noqa: E402
 from src.labels import load_labels  # noqa: E402
 from src.sessions import available_sids  # noqa: E402
-from src.splits import load_folds  # noqa: E402
+from src.splits import load_folds, pool_splits, report_splits  # noqa: E402
 from src.stage2.dataset import Bags  # noqa: E402
 from src.stage2.train import grid_configs, predictions_frame, run_cv, save_json  # noqa: E402
 
@@ -39,8 +39,9 @@ def main():
 
     lab = load_labels(cfg)
     folds = load_folds(cfg)
-    folds = folds[folds.sid.isin(available_sids(cfg, lab, "train", need=("wavlm",)))].reset_index(drop=True)
-    eval_sids = {s: available_sids(cfg, lab, s, need=("wavlm",)) for s in ["dev", "test"]}
+    pool = sum((available_sids(cfg, lab, s, need=("wavlm",)) for s in pool_splits(cfg)), [])
+    folds = folds[folds.sid.isin(pool)].reset_index(drop=True)
+    eval_sids = {s: available_sids(cfg, lab, s, need=("wavlm",)) for s in report_splits(cfg)}
     eval_sids = {k: v for k, v in eval_sids.items() if v}
     all_sids = folds.sid.tolist() + sum(eval_sids.values(), [])
     tp = teacher_path(cfg)

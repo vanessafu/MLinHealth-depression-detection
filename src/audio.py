@@ -11,9 +11,12 @@ from .config import Cfg, resolve
 
 def find_audio(cfg: Cfg) -> dict[int, Path]:
     """Map session id -> wav path, searching paths.raw_audio with paths.audio_glob."""
+    import glob
+
     root = resolve(cfg.paths.raw_audio)
     out = {}
-    for p in sorted(root.glob(cfg.paths.audio_glob)):
+    # glob.glob 的 ** 会进入软链接目录（data/raw/test -> $WORK/...），Path.glob 不一定
+    for p in sorted(Path(x) for x in glob.glob(str(root / cfg.paths.audio_glob), recursive=True)):
         m = re.match(r"(\d+)_AUDIO", p.stem)
         if m:
             out[int(m.group(1))] = p

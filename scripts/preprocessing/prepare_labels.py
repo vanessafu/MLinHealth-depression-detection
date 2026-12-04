@@ -34,7 +34,8 @@ def main():
         return
     folds = make_folds(lab, cfg)
     folds.to_csv(fp, index=False)
-    print(f"分层变量: {folds.attrs.get('stratify_cols_used')}  ->  {fp}")
+    print(f"protocol={cfg.evaluation.get('protocol', 'dev')} 参与 K 折: {sorted(folds.split.unique())}  "
+          f"分层变量: {folds.attrs.get('stratify_cols_used')}  ->  {fp}")
     print(folds.groupby("fold").agg(n=("sid", "size"), phq_mean=("phq_total", "mean")).to_string())
 
 

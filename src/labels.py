@@ -70,5 +70,5 @@ def consistency_report(lab: pd.DataFrame) -> dict:
     tr = lab[lab["split"] == "train"]
     rep["train_tired3_counts"] = tr["tired3"].value_counts().sort_index().to_dict()
     rep["train_mov_counts"] = tr["mov"].value_counts().sort_index().to_dict()
-    rep["mode_by_split"] = lab.groupby(["split", "mode"]).size().to_dict()
+    rep["mode_by_split"] = {f"{a}/{b}": int(n) for (a, b), n in lab.groupby(["split", "mode"]).size().items()}
     return rep

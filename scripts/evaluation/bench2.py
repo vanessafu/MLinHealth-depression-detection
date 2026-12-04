@@ -189,10 +189,12 @@ def cmd_aggregate(a):
     for config, vs in VARIANTS.items():
         for v in vs:
             key = f"{config}_{v}"
-            files = {(f, s): RUNS / f"{key}_f{f}_s{s}.npz" for f in range(N_FOLDS) for s in SEEDS}
-            if not all(p.exists() for p in files.values()):
-                res["stage1"][key] = {"missing": [p.name for p in files.values() if not p.exists()]}
+            # 每个配置用 5 折都齐全的那些 seed（新加的加权变体只跑了 seed 0）
+            seeds = [s for s in SEEDS if all((RUNS / f"{key}_f{f}_s{s}.npz").exists() for f in range(N_FOLDS))]
+            if not seeds:
+                res["stage1"][key] = {"missing": "no seed with all folds"}
                 continue
+            files = {(f, s): RUNS / f"{key}_f{f}_s{s}.npz" for f in range(N_FOLDS) for s in seeds}
             cfg = make_cfg(work, config, v)
             Z = {k: dict(np.load(p)) for k, p in files.items()}
             has_bin = "dev_bin" in Z[(0, 0)]
@@ -201,14 +203,14 @@ def cmd_aggregate(a):
             pb = np.mean([z["dev_bin"] for z in Z.values()], 0) if has_bin else None
             yd = s1t.predict_total(cfg, pd_, pb)
             per_seed = []
-            for s in SEEDS:
+            for s in seeds:
                 ps = np.mean([Z[(f, s)]["dev_probs"] for f in range(N_FOLDS)], 0)
                 bs = np.mean([Z[(f, s)]["dev_bin"] for f in range(N_FOLDS)], 0) if has_bin else None
                 per_seed.append(metrics(lab, dev, s1t.predict_total(cfg, ps, bs))["total"]["ccc"])
             # train OOF：每个 session 在它的外层验证折上，seed 平均
             oof_s, oof_p, oof_b = [], [], []
             for f in range(N_FOLDS):
-                zs = [Z[(f, s)] for s in SEEDS]
+                zs = [Z[(f, s)] for s in seeds]
                 oof_s += zs[0]["oof_sids"].tolist()
                 oof_p.append(np.mean([z["oof_probs"] for z in zs], 0))
                 if has_bin:
@@ -216,7 +218,7 @@ def cmd_aggregate(a):
             oof_p = np.concatenate(oof_p)
             oof_b = np.concatenate(oof_b) if has_bin else None
             yo = s1t.predict_total(cfg, oof_p, oof_b)
-            r = {"dev": metrics(lab, dev, yd, pd_), "dev_ccc_per_seed": per_seed,
+            r = {"seeds": seeds, "dev": metrics(lab, dev, yd, pd_), "dev_ccc_per_seed": per_seed,
                  "train_oof": metrics(lab, oof_s, yo)["total"],
                  "best_epochs": [int(z["best_epoch"]) for z in Z.values()],
                  "minutes_per_run": float(np.mean([z["minutes"] for z in Z.values()]))}
