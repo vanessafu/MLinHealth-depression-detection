@@ -1,0 +1,31 @@
+# 轻量模型（HiSev 方向）：<200M 编码器（冻结特征 + Ridge / Stack，KD-Total LoRA 学生）。其余路径 / 标签 / 折和 default.yaml 相同
+# （compressed 转写、官方 5 折）。用法见 scripts/light/README.md
+_base_: ../default.yaml
+experiment: {name: light}
+light:
+  chunk_words: 200           # chunk / chunk_p 单元的最大词数
+  seeds: [0, 1, 2]           # 每折训练几个种子取平均
+  repeats: 5                 # pooled 协议的重复次数
+  inner_k: 3                 # 外层每折的训练部分内再分几折：内层 OOF 只用来拟合 scale 校准
+  ft:                        # scripts/light/finetune.py：整场访谈 + GTE-ModernBERT 任务适配（事先固定，不在 dev 上调）
+    model: Alibaba-NLP/gte-modernbert-base
+    max_len: 8192
+    lora: {r: 8, alpha: 16, dropout: 0.1}   # 只挂 attn.Wqkv / attn.Wo，全部层
+    lr_lora: 2.0e-4          # LoRA 的 B 从 0 开始，学习率太低（如 3e-5）时一两百步几乎不动
+    lr_head: 1.0e-3
+    weight_decay: 0.01
+    epochs: 6
+    eff_batch: 4             # 每步 4 个受访者（批量 1 + 梯度累积）；每折约 6 × 33 ≈ 195 步
+    warmup_ratio: 0.1        # 线性 warmup，再线性衰减到 0
+    max_grad_norm: 1.0
+    grad_ckpt: true
+    mu: 0.5                  # 损失和 R4 相同：类别权重 × [CE + mu·SE] + lambda_sum·(总分误差)²/8
+    lambda_sum: 0.5
+    class_weight: inv_sqrt_freq
+    class_weight_smoothing: 1.0
+  hier:                      # scripts/light/hier_ft.py：冻结 MentalBERT 分窗口单元向量（M 分支，事先固定）
+    model: mental/mental-bert-base-uncased
+    units: qa                # 没有问答对的访谈改用 chunk
+    max_len: 512
+    q_prefix: 64             # 超长单元分窗口时，每个窗口带上问题的前 64 个 token
+    overlap: 64              # 相邻回答片段重叠的 token 数
